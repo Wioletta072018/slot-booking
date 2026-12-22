@@ -1,0 +1,28 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+dist/
+build/
+*.egg-info/
+.import_linter_cache/
+junit.xml
+dump.rdb
+.venv-load/
+# scripts/backup.sh default target and Locust output: data, never commit
+backups/
+results/
+*.dump.age
+# ./server.sh: settings, secrets and state of a server; never commit
+deploy/server/.env
+deploy/server/secrets/
+deploy/server/state/
+slot-booking-secrets-*.tar.age
