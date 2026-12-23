@@ -1,0 +1,59 @@
+{% extends "sqladmin/layout.html" %}
+{% block content %}
+{# The layout wraps content in "row row-deck": every direct child must be a column. #}
+{% set cards = [
+  ("Users", stats.users_active ~ " / " ~ stats.users_total, "active / total"),
+  ("Resources", stats.resources, "bookable objects"),
+  ("Upcoming slots", stats.upcoming_slots, stats.upcoming_booked ~ " of " ~ stats.upcoming_capacity ~ " seats booked"),
+  ("Utilization", stats.utilization_pct ~ "%", "of upcoming capacity"),
+  ("Active bookings", stats.bookings_active, stats.bookings_cancelled ~ " cancelled"),
+  ("Bookings 24h", stats.bookings_last_24h, "created in the last day"),
+  ("Failed logins 24h", stats.failed_logins_last_24h, "API + admin panel"),
+] %}
+{% for title, value, hint in cards %}
+<div class="col-sm-6 col-lg-3">
+  <div class="card"><div class="card-body">
+    <div class="subheader">{{ title }}</div>
+    <div class="h1 mb-1">{{ value }}</div>
+    <div class="text-secondary">{{ hint }}</div>
+  </div></div>
+</div>
+{% endfor %}
+<div class="col-sm-6 col-lg-3">
+  <div class="card"><div class="card-body">
+    <div class="subheader">System</div>
+    <div>Database: <strong>{{ health.database }}</strong></div>
+    <div>Redis circuit: <strong>{{ health.redis_circuit }}</strong></div>
+    <div>DB connections in use: <strong>{{ health.db_connections_in_use }}</strong></div>
+    {% for name, r in health.replicas.items() %}
+    <div>{{ name }}: <strong>{{ "serving" if r.available else "skipped" }}</strong>
+      {% if r.lag_seconds is not none %}(lag {{ "%.2f"|format(r.lag_seconds) }} s){% endif %}</div>
+    {% endfor %}
+    <div class="text-secondary">v{{ health.version }} &middot; {{ health.commit }}</div>
+  </div></div>
+</div>
+
+<div class="col-12">
+  <div class="card">
+    <div class="card-header"><h3 class="card-title">Recent audit events</h3></div>
+    <div class="table-responsive">
+      <table class="table card-table table-vcenter">
+        <thead><tr><th>When (UTC)</th><th>Action</th><th>Actor</th><th>Target</th><th>IP</th></tr></thead>
+        <tbody>
+        {% for e in recent %}
+          <tr>
+            <td>{{ e.created_at.strftime("%Y-%m-%d %H:%M:%S") }}</td>
+            <td><code>{{ e.action }}</code></td>
+            <td>{{ e.actor_id or "-" }}</td>
+            <td>{{ e.target_type or "" }} {{ e.target_id or "" }}</td>
+            <td>{{ e.ip or "" }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="text-secondary">No events yet</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
