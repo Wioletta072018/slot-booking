@@ -1,0 +1,11 @@
+{% extends "sqladmin/layout.html" %}
+{% block content %}
+<div class="col-12">
+  <div class="card"><div class="card-body">
+    <h2>Slot Booking Admin</h2>
+    <p class="text-secondary">Bookings and seat counters change only through the booking service,
+      so actions here keep the same guarantees as the API. Every change is written to the audit log.</p>
+    <a class="btn btn-primary" href="{{ url_for('admin:view-dashboard') }}">Open dashboard</a>
+  </div></div>
+</div>
+{% endblock %}
