@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block robots %}index{% endblock %}
+{% block title %}{{ resource.name }} · {{ title }}{% endblock %}
+{% block main %}
+<p class="back"><a href="/">All places</a></p>
+<h1>{{ resource.name }}</h1>
+{% if resource.description %}<p class="lead">{{ resource.description }}</p>{% endif %}
+{{ ui.alert(error) }}
+<nav class="days" aria-label="Days">
+  {% for d in days %}
+  {% set free = counts[d] %}
+  <a class="day{% if d == selected %} is-selected{% endif %}{% if not free and not (counted_until and d > counted_until) %} is-full{% endif %}" href="?day={{ d.isoformat() }}"{% if d == selected %} aria-current="date"{% endif %}>
+    <span class="day-name">{{ d|day_name }}</span>
+    <span class="day-date">{{ d.day }} {{ d.strftime("%b") }}</span>
+    <span class="day-free">{% if counted_until and d > counted_until %}see{% elif free %}{{ free }} free{% else %}full{% endif %}</span>
+  </a>
+  {% endfor %}
+</nav>
+<h2 class="day-heading">{{ selected.strftime("%A") }} {{ selected.day }} {{ selected.strftime("%B") }}</h2>
+{% if slots %}
+<ol class="slots">
+  {% for slot, mine, dots, key in slots %}
+  <li class="slot{% if not slot.available and not mine %} is-full{% endif %}{% if mine %} is-mine{% endif %}">
+    <span class="slot-time"><time datetime="{{ slot.starts_at.isoformat() }}">{{ slot.starts_at|hm }}</time>–<time datetime="{{ slot.ends_at.isoformat() }}">{{ slot.ends_at|hm }}</time></span>
+    <span class="slot-seats">{{ ui.seats(dots) }}<span class="slot-count">{% if mine %}Your seat{% elif slot.available %}{{ slot.available }} of {{ slot.capacity }} free{% else %}Full{% endif %}</span></span>
+    <span class="slot-action">
+      {% if mine %}
+      <a href="/bookings">See booking</a>
+      {% elif slot.available %}
+        {% if user %}
+        <form method="post" action="/book" data-once>
+          {{ ui.csrf_input() }}
+          <input type="hidden" name="resource_id" value="{{ resource.id }}">
+          <input type="hidden" name="slot_id" value="{{ slot.id }}">
+          <input type="hidden" name="day" value="{{ selected.isoformat() }}">
+          <input type="hidden" name="idempotency_key" value="{{ key }}">
+          <button type="submit" class="button">Book<span class="visually-hidden"> {{ slot.starts_at|hm }}</span></button>
+        </form>
+        {% else %}
+        <a class="button quiet" href="/signin?next={{ ('/resources/' ~ resource.id ~ '?day=' ~ selected.isoformat())|urlencode }}">Sign in to book</a>
+        {% endif %}
+      {% endif %}
+    </span>
+  </li>
+  {% endfor %}
+</ol>
+{% else %}
+<p class="empty">No times on this day. Pick another day above.</p>
+{% endif %}
+{% endblock %}
