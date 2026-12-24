@@ -1,0 +1,126 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: slots
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-dev}
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/slots
+      REDIS_URL: redis://redis:6379/0
+      # Local and CI values only; generate real ones with `python -m app.cli secret`.
+      JWT_SIGNING_KEY: local-dev-signing-key-local-dev-signing-key-01
+      SESSION_SECRET: local-dev-session-secret-local-dev-session-01
+      DATA_ENCRYPTION_KEY: local-dev-data-key-local-dev-data-key-012345
+      FIRST_ADMIN_EMAIL: admin@example.com
+      FIRST_ADMIN_PASSWORD: admin-password-123
+      FIRST_ADMIN_TOTP_SECRET: JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP
+      WEB_CONCURRENCY: 2  # two processes: the race demo then crosses processes
+      LOG_JSON: "true"
+      # Pretends there is a proxy, so that scripts/race_demo.py --spoof-client-ips can
+      # simulate many clients. Without a real proxy this lets clients choose their IP.
+      TRUSTED_PROXY_HOPS: 1
+      LOGIN_RATE_PER_MINUTE: 30  # CI runs the smoke suite several times a minute
+      PUBLIC_URL: http://localhost:${API_PORT:-8000}  # links in e-mails (printed to the log)
+    # API_PORT=8001 make up  - if 8000 is taken on this machine
+    ports: ["${API_PORT:-8000}:8000"]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  # Smoke tests from a container, without a local Python: make smoke-docker
+  smoke:
+    profiles: [tools]
+    image: python:3.12-slim
+    working_dir: /src
+    volumes:
+      - ./smoke:/src/smoke:ro
+      - ./pyproject.toml:/src/pyproject.toml:ro
+    environment:
+      SMOKE_BASE_URL: http://api:8000
+      SMOKE_ADMIN_EMAIL: admin@example.com
+      SMOKE_ADMIN_PASSWORD: admin-password-123
+      SMOKE_ADMIN_TOTP_SECRET: JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP
+      SMOKE_DESTRUCTIVE: ${SMOKE_DESTRUCTIVE:-0}
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_ROOT_USER_ACTION: ignore
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    command:
+      - sh
+      - -c
+      - >-
+        pip install -q httpx==0.29.0 pytest==9.2.0 pytest-asyncio==1.5.0 pyotp==2.12.2
+        && pytest smoke -v -p no:cacheprovider -o filterwarnings= --durations=5 --durations-min=1
+    depends_on:
+      api: { condition: service_healthy }
+
+  # Race for the last seat: N people book one slot at the same moment (./stand.sh race)
+  race:
+    profiles: [tools]
+    image: python:3.12-slim
+    working_dir: /src
+    volumes: ["./scripts/race_demo.py:/src/race_demo.py:ro"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_ROOT_USER_ACTION: ignore
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    command:
+      - sh
+      - -c
+      - >-
+        pip install -q httpx==0.29.0 pyotp==2.12.2
+        && python race_demo.py --base-url http://api:8000 --admin-email admin@example.com
+        --admin-password admin-password-123 --admin-totp-secret JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP
+        -n ${RACE_REQUESTS:-50} --capacity ${RACE_CAPACITY:-1} --spoof-client-ips
+    depends_on:
+      api: { condition: service_healthy }
+
+  # Short load test with Locust (./stand.sh load); the full guide is docs/LOAD_TEST.md
+  load:
+    profiles: [tools]
+    image: python:3.12-slim
+    working_dir: /src
+    volumes: ["./loadtest/locustfile.py:/src/locustfile.py:ro"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_ROOT_USER_ACTION: ignore
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    command:
+      - sh
+      - -c
+      - >-
+        pip install -q locust==2.47.0
+        && locust -f locustfile.py --host http://api:8000 --headless
+        -u ${LOAD_USERS:-50} -r ${LOAD_SPAWN_RATE:-5} -t ${LOAD_TIME:-60s} --only-summary
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  pgdata:
