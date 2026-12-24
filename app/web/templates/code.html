@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Enter the code · {{ title }}{% endblock %}
+{% block width %}narrow{% endblock %}
+{% block main %}
+<h1>Enter the code</h1>
+<p class="lead">Open your authenticator app and enter the 6-digit code for {{ title }}.</p>
+{{ ui.alert(error) }}
+<form method="post" action="/signin/code" class="form">
+  {{ ui.csrf_input() }}
+  <input type="hidden" name="next" value="{{ next }}">
+  {{ ui.field("code", "Code", autocomplete="one-time-code", inputmode="numeric", pattern="[0-9 ]{6,7}", maxlength=7, autofocus=true) }}
+  <button type="submit" class="button wide">Sign in</button>
+</form>
+<p class="aside">Lost your phone? Ask the administrator to turn off two-factor authentication for your account.</p>
+{% endblock %}

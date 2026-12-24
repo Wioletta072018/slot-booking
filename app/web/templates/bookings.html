@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}My bookings · {{ title }}{% endblock %}
+{% block main %}
+<h1>My bookings</h1>
+{{ ui.alert(error) }}
+{% if upcoming %}
+<ol class="bookings">
+  {% for b in upcoming %}
+  <li class="booking{% if b.id == new_id %} is-new{% endif %}">
+    <span class="booking-when">
+      <span class="booking-day">{{ b.slot.starts_at|when_day }}</span>
+      <span class="booking-time">{{ b.slot.starts_at|hm }}–{{ b.slot.ends_at|hm }}</span>
+    </span>
+    <span class="booking-what">{{ ui.seats(["mine"]) }}<a href="/resources/{{ b.slot.resource_id }}?day={{ (b.slot.starts_at|local).date().isoformat() }}">{{ names.get(b.slot.resource_id, "Removed place") }}</a></span>
+    <form method="post" action="/bookings/{{ b.id }}/cancel" class="booking-action" data-confirm="Cancel this booking? The seat goes back to others.">
+      {{ ui.csrf_input() }}
+      <button type="submit" class="button quiet">Cancel booking</button>
+    </form>
+  </li>
+  {% endfor %}
+</ol>
+{% else %}
+<p class="empty">No upcoming bookings. <a href="/">Find a free time</a>.</p>
+{% endif %}
+{% if history %}
+<h2>Past and cancelled</h2>
+<ol class="bookings is-past">
+  {% for b in history %}
+  <li class="booking">
+    <span class="booking-when">
+      <span class="booking-day">{{ b.slot.starts_at|day }}</span>
+      <span class="booking-time">{{ b.slot.starts_at|hm }}–{{ b.slot.ends_at|hm }}</span>
+    </span>
+    <span class="booking-what">{{ names.get(b.slot.resource_id, "Removed place") }}</span>
+    <span class="booking-status">{% if b.status.value == "cancelled" %}Cancelled{% elif b.slot.starts_at > now %}Booked{% else %}Done{% endif %}</span>
+  </li>
+  {% endfor %}
+</ol>
+{% endif %}
+{% endblock %}

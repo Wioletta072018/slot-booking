@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Two-factor authentication · {{ title }}{% endblock %}
+{% block width %}narrow{% endblock %}
+{% block main %}
+<p class="back"><a href="/account">Account</a></p>
+<h1>Two-factor authentication</h1>
+{% if step == "intro" %}
+<p class="lead">After your password, signing in will ask for a 6-digit code from an app on your phone. Someone who learns your password still can't get in.</p>
+<p>You need an authenticator app: Google Authenticator, Microsoft Authenticator, Aegis, 1Password or Bitwarden all work.</p>
+<form method="post" action="/account/two-factor" class="form">
+  {{ ui.csrf_input() }}
+  <button type="submit" class="button">Set it up</button>
+</form>
+{% else %}
+{{ ui.alert(error) }}
+<ol class="steps">
+  <li>
+    <p>Scan this code with the authenticator app.</p>
+    <figure class="qr">{{ qr|safe }}</figure>
+    <p class="muted">Can't scan? Add an account in the app by hand, type <strong>time-based</strong>, with this key:</p>
+    <p class="key">{{ grouped }}</p>
+    <p class="muted"><a href="{{ uri }}">Open in the authenticator app</a> if you are on your phone.</p>
+  </li>
+  <li>
+    <p>Enter the 6-digit code the app shows for {{ title }}.</p>
+    <form method="post" action="/account/two-factor/enable" class="form">
+      {{ ui.csrf_input() }}
+      <input type="hidden" name="secret" value="{{ secret }}">
+      {{ ui.field("code", "Code", autocomplete="one-time-code", inputmode="numeric", pattern="[0-9 ]{6,7}", maxlength=7, hint="Your other devices will be signed out.") }}
+      <button type="submit" class="button">Turn on two-factor authentication</button>
+    </form>
+  </li>
+</ol>
+{% endif %}
+{% endblock %}

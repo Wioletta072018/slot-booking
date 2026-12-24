@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Sign in · {{ title }}{% endblock %}
+{% block width %}narrow{% endblock %}
+{% block main %}
+<h1>Sign in</h1>
+{{ ui.alert(error) }}
+<form method="post" action="/signin" class="form">
+  {{ ui.csrf_input() }}
+  <input type="hidden" name="next" value="{{ next }}">
+  {{ ui.field("email", "E-mail", type="email", value=email, autocomplete="username", maxlength=320, autofocus=not email) }}
+  {{ ui.field("password", "Password", type="password", autocomplete="current-password", maxlength=128, autofocus=email != "") }}
+  <button type="submit" class="button wide">Sign in</button>
+</form>
+<p class="aside"><a href="/forgot-password">Forgot your password?</a></p>
+<p class="aside">New here? <a href="/signup">Create an account</a></p>
+{% endblock %}

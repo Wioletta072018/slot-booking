@@ -1,0 +1,15 @@
+{% macro csrf_input() %}<input type="hidden" name="{{ csrf_field_name }}" value="{{ csrf }}">{% endmacro %}
+
+{% macro brand_mark() %}<span class="brand-mark" aria-hidden="true"><i class="dot taken"></i><i class="dot taken"></i><i class="dot free"></i></span>{% endmacro %}
+
+{% macro seats(dots) %}<span class="seats" aria-hidden="true">{% for kind in dots %}<i class="dot {{ kind }}"></i>{% endfor %}</span>{% endmacro %}
+
+{% macro alert(text) %}{% if text %}<p class="alert error" role="alert">{{ text }}</p>{% endif %}{% endmacro %}
+
+{% macro field(name, label, type="text", value="", autocomplete=none, hint=none, required=true, minlength=none, maxlength=none, inputmode=none, pattern=none, autofocus=false) %}
+<div class="field">
+  <label for="{{ name }}">{{ label }}</label>
+  <input id="{{ name }}" name="{{ name }}" type="{{ type }}"{% if value %} value="{{ value }}"{% endif %}{% if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}{% if required %} required{% endif %}{% if minlength %} minlength="{{ minlength }}"{% endif %}{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}{% if inputmode %} inputmode="{{ inputmode }}"{% endif %}{% if pattern %} pattern="{{ pattern }}"{% endif %}{% if autofocus %} autofocus{% endif %}{% if hint %} aria-describedby="{{ name }}-hint"{% endif %}>
+  {% if hint %}<p class="hint" id="{{ name }}-hint">{{ hint }}</p>{% endif %}
+</div>
+{% endmacro %}

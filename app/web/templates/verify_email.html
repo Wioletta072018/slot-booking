@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Confirm your e-mail · {{ title }}{% endblock %}
+{% block width %}narrow{% endblock %}
+{% block main %}
+<h1>Confirm your e-mail</h1>
+{% if done %}
+<p class="alert notice" role="status">Your e-mail address is confirmed.</p>
+<p><a class="button" href="/">Find a free time</a></p>
+{% elif token %}
+<p class="lead">One click and your address is confirmed.</p>
+<form method="post" action="/account/verify-email" class="form">
+  {{ ui.csrf_input() }}
+  <input type="hidden" name="token" value="{{ token }}">
+  <button type="submit" class="button wide">Confirm my e-mail address</button>
+</form>
+{% else %}
+{{ ui.alert(error) }}
+<p class="aside">{% if user %}<a href="/account">Send a new link from your account</a>{% else %}<a href="/signin?next=/account">Sign in</a> to get a new link.{% endif %}</p>
+{% endif %}
+{% endblock %}
