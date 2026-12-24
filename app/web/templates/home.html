@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block robots %}index{% endblock %}
+{% block main %}
+<h1>Book a time</h1>
+<p class="lead">Choose a place or a person, then a free time. Each dot is a seat: <span class="nowrap">{{ ui.seats(["free"]) }} free</span>, <span class="nowrap">{{ ui.seats(["taken"]) }} taken</span>{% if user %}, <span class="nowrap">{{ ui.seats(["mine"]) }} yours</span>{% endif %}.</p>
+{% if rows %}
+<ul class="resources">
+  {% for resource, next_slot in rows %}
+  <li>
+    <a class="resource" href="/resources/{{ resource.id }}">
+      <span class="resource-name">{{ resource.name }}</span>
+      {% if resource.description %}<span class="resource-desc">{{ resource.description }}</span>{% endif %}
+      {% if next_slot %}
+      <span class="resource-next">Next free: {{ next_slot.starts_at|when }}</span>
+      {% else %}
+      <span class="resource-next is-none">Nothing free in the next {{ days }} days</span>
+      {% endif %}
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty">Nothing to book yet. Places and times are added in the admin panel.</p>
+{% endif %}
+{% endblock %}
