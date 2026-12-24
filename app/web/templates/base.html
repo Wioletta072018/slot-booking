@@ -1,0 +1,68 @@
+{% import "macros.html" as ui with context %}
+<!doctype html>
+<html lang="en" data-tz="{{ tz.key }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="{% block robots %}noindex{% endblock %}">
+<title>{% block title %}{{ title }}{% endblock %}</title>
+<link rel="preload" href="{{ static('fonts/atkinson-hyperlegible-next-400.woff2') }}" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="{{ static('favicon.svg') }}" type="image/svg+xml">
+<link rel="stylesheet" href="{{ static('app.css') }}">
+{% if scripts %}
+<script src="{{ static('app.js') }}" defer></script>
+{% endif %}
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="/">{{ ui.brand_mark() }}<span>{{ title }}</span></a>
+    <nav class="nav" aria-label="Main">
+      <a href="/"{% if path == "/" or path.startswith("/resources") %} aria-current="page"{% endif %}>Book</a>
+      {% if user %}
+      <a href="/bookings"{% if path == "/bookings" %} aria-current="page"{% endif %}>My bookings</a>
+      <a href="/account"{% if path.startswith("/account") %} aria-current="page"{% endif %}>Account</a>
+      {% if user.is_admin %}
+      <a href="/admin">Admin panel</a>
+      {% endif %}
+      <form method="post" action="/signout" class="inline">
+        {{ ui.csrf_input() }}
+        <button type="submit" class="link">Sign out</button>
+      </form>
+      {% else %}
+      <a href="/signin"{% if path.startswith("/signin") %} aria-current="page"{% endif %}>Sign in</a>
+      <a class="button small" href="/signup">Create account</a>
+      {% endif %}
+    </nav>
+  </div>
+</header>
+{% if user and not user.email_verified and not path.startswith("/account/verify-email") %}
+<div class="banner">
+  <div class="wrap banner-row">
+    <p>Confirm your e-mail: we sent a link to <strong>{{ user.email }}</strong>.{% if verification_required %} You can book once it's confirmed.{% endif %}</p>
+    <form method="post" action="/account/verification" class="inline">
+      {{ ui.csrf_input() }}
+      <input type="hidden" name="back" value="{{ path }}">
+      <button type="submit" class="link">Send the link again</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+<main id="main" class="wrap {% block width %}wide{% endblock %}">
+  {% set notice_text = notices.get(notice) if notice else none %}
+  {% if notice_text %}
+  <p class="alert notice" role="status">{{ notice_text }}</p>
+  {% endif %}
+  {% block main %}{% endblock %}
+</main>
+<footer class="foot">
+  <div class="wrap foot-row">
+    <p>Times are shown in {{ tz.key|replace("_", " ") }}.</p>
+    {% if docs %}
+    <p><a href="/docs">API for developers</a></p>
+    {% endif %}
+  </div>
+</footer>
+</body>
+</html>
