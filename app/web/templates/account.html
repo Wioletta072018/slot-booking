@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Account · {{ title }}{% endblock %}
+{% block main %}
+<h1>Account</h1>
+{{ ui.alert(error) }}
+
+<section class="section" aria-labelledby="email-heading">
+  <h2 id="email-heading">E-mail</h2>
+  <p><strong>{{ profile.email }}</strong></p>
+  {% if profile.email_verified %}
+  <p class="muted">Confirmed.</p>
+  {% else %}
+  <p class="muted">Not confirmed yet.{% if verification_required %} You can book once it's confirmed.{% endif %}</p>
+  <form method="post" action="/account/verification" class="inline">
+    {{ ui.csrf_input() }}
+    <input type="hidden" name="back" value="/account">
+    <button type="submit" class="button quiet">Send the confirmation link again</button>
+  </form>
+  {% endif %}
+</section>
+
+<section class="section" aria-labelledby="password-heading">
+  <h2 id="password-heading">Password</h2>
+  {{ ui.alert(change_error) }}
+  <form method="post" action="/account/password" class="form">
+    {{ ui.csrf_input() }}
+    <input type="text" name="username" value="{{ profile.email }}" autocomplete="username" hidden>
+    {{ ui.field("current_password", "Current password", type="password", autocomplete="current-password", maxlength=128) }}
+    {{ ui.field("new_password", "New password", type="password", autocomplete="new-password", minlength=min_length, maxlength=128, hint="At least " ~ min_length ~ " characters. Your other devices will be signed out.") }}
+    {{ ui.field("confirm", "Repeat the new password", type="password", autocomplete="new-password", minlength=min_length, maxlength=128) }}
+    <button type="submit" class="button">Change password</button>
+  </form>
+</section>
+
+<section class="section" aria-labelledby="mfa-heading">
+  <h2 id="mfa-heading">Two-factor authentication</h2>
+  {% if profile.mfa_enabled %}
+  <p>On. Signing in asks for a code from your authenticator app.</p>
+  {% else %}
+  <p>Off. Turn it on and signing in will also need a code from your phone, so a stolen password alone is not enough.</p>
+  <p><a class="button quiet" href="/account/two-factor">Turn on two-factor authentication</a></p>
+  {% endif %}
+</section>
+
+<section class="section" aria-labelledby="devices-heading">
+  <h2 id="devices-heading">Devices</h2>
+  <p>Signed in on a computer you no longer use? This signs out every browser and app, this one included.</p>
+  <form method="post" action="/account/sign-out-everywhere" class="inline" data-confirm="Sign out on every device, this one included?">
+    {{ ui.csrf_input() }}
+    <button type="submit" class="button quiet">Sign out everywhere</button>
+  </form>
+</section>
+
+<section class="section" aria-labelledby="data-heading">
+  <h2 id="data-heading">Your data</h2>
+  <p><a href="/account/export" download>Download everything we store about you</a> as a JSON file.</p>
+  <details class="danger-zone"{% if delete_error %} open{% endif %}>
+    <summary>Delete my account</summary>
+    <p>Deletes your account and your bookings, and frees your booked seats. This can't be undone.</p>
+    {{ ui.alert(delete_error) }}
+    <form method="post" action="/account/delete" class="form">
+      {{ ui.csrf_input() }}
+      {{ ui.field("password", "Your password", type="password", autocomplete="current-password", maxlength=128) }}
+      <label class="check"><input type="checkbox" name="confirm" value="yes" required> I want to delete my account</label>
+      <button type="submit" class="button danger">Delete my account</button>
+    </form>
+  </details>
+</section>
+{% endblock %}
