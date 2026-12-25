@@ -1,0 +1,19 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+rule_files:
+  - ../monitoring/alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: slot-booking-api
+    authorization:
+      type: Bearer
+      credentials: ha-stand-metrics-token-ha-stand-metrics-0123  # gitleaks:allow
+    static_configs:
+      - targets: ["api-1:8000", "api-2:8000"]
