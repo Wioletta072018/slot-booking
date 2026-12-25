@@ -1,0 +1,40 @@
+global:
+  smtp_smarthost: smtp.example.com:587
+  smtp_from: alerts@example.com
+  smtp_auth_username: alerts@example.com
+  smtp_auth_password_file: /etc/alertmanager/secrets/smtp_password
+  smtp_require_tls: true
+
+route:
+  receiver: team-email
+  group_by: [alertname, severity]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: ['severity="critical"']
+      receiver: on-call
+      group_wait: 10s
+      repeat_interval: 1h
+
+inhibit_rules:
+  # When no instance is up, the per-instance and error alerts add nothing.
+  - source_matchers: ['alertname="SlotBookingNoInstances"']
+    target_matchers: ['alertname=~"SlotBookingApiDown|SlotBookingHighErrorRate|SlotBookingHighLatency"']
+  # Redis or database trouble explains latency.
+  - source_matchers: ['alertname=~"SlotBookingRedisDown|SlotBookingDbPoolSaturated"']
+    target_matchers: ['alertname="SlotBookingHighLatency"']
+
+receivers:
+  - name: team-email
+    email_configs:
+      - to: team@example.com
+        send_resolved: true
+  - name: on-call
+    email_configs:
+      - to: oncall@example.com
+        send_resolved: true
+    webhook_configs:
+      # A paging service or chat bridge (PagerDuty, Opsgenie, Grafana OnCall...).
+      - url_file: /etc/alertmanager/secrets/oncall_webhook_url
+        send_resolved: true

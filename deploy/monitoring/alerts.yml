@@ -1,0 +1,126 @@
+groups:
+  - name: slot-booking-availability
+    rules:
+      - alert: SlotBookingApiDown
+        expr: up{job="slot-booking-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "API instance {{ $labels.instance }} is not answering /metrics"
+          runbook: docs/RUNBOOK.md#slotbookingapidown
+
+      - alert: SlotBookingNoInstances
+        expr: absent(up{job="slot-booking-api"} == 1)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No API instance is up"
+          runbook: docs/RUNBOOK.md#slotbookingapidown
+
+      - alert: SlotBookingHighErrorRate
+        expr: |
+          sum(rate(http_requests_total{job="slot-booking-api", status=~"5.."}[5m]))
+            / sum(rate(http_requests_total{job="slot-booking-api"}[5m])) > 0.02
+          and sum(rate(http_requests_total{job="slot-booking-api"}[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of requests fail with 5xx"
+          runbook: docs/RUNBOOK.md#slotbookinghigherrorrate
+
+      # Sign-in and sign-up are slow on purpose (Argon2): password_hashing_seconds
+      # watches them. Below one request per second a few slow ones are no signal.
+      - alert: SlotBookingHighLatency
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{
+            job="slot-booking-api", route!~"/metrics|/health/.*|/api/v1/auth/.*|/account/.*"
+          }[5m]))) > 0.5
+          and sum(rate(http_requests_total{job="slot-booking-api", route!~"/metrics|/health/.*"}[5m])) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 latency is {{ $value | humanizeDuration }}"
+          runbook: docs/RUNBOOK.md#slotbookinghighlatency
+
+      - alert: SlotBookingLoadShedding
+        expr: sum(rate(http_requests_shed_total{job="slot-booking-api"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Requests are rejected with 503 because instances are at capacity"
+          runbook: docs/RUNBOOK.md#slotbookingloadshedding
+
+  - name: slot-booking-dependencies
+    rules:
+      - alert: SlotBookingDbPoolSaturated
+        expr: |
+          max by (instance) (db_pool_connections_in_use{job="slot-booking-api"})
+            / max by (instance) (db_pool_connections_max{job="slot-booking-api"}) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} uses over 90% of its database connections"
+          runbook: docs/RUNBOOK.md#slotbookingdbpoolsaturated
+
+      - alert: SlotBookingDbRetries
+        expr: sum(rate(db_retries_total{job="slot-booking-api"}[5m])) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Transactions are retried {{ $value | humanize }}/s (failover, conflicts)"
+          runbook: docs/RUNBOOK.md#slotbookingdbretries
+
+      - alert: SlotBookingReplicaOut
+        expr: min by (replica) (db_replica_healthy{job="slot-booking-api"}) == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Replica {{ $labels.replica }} is not serving reads"
+          runbook: docs/RUNBOOK.md#slotbookingreplicaout
+
+      - alert: SlotBookingRedisDown
+        expr: max(redis_circuit_open{job="slot-booking-api"}) == 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis is unreachable: no cache, rate limits are per instance"
+          runbook: docs/RUNBOOK.md#slotbookingredisdown
+
+  - name: slot-booking-email
+    rules:
+      - alert: SlotBookingEmailBacklog
+        expr: max(outbox_oldest_pending_seconds{job="slot-booking-api"}) > 900
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The oldest unsent e-mail waits {{ $value | humanizeDuration }}"
+          runbook: docs/RUNBOOK.md#slotbookingemailbacklog
+
+      - alert: SlotBookingEmailFailures
+        expr: sum(increase(emails_total{job="slot-booking-api", outcome="failed"}[1h])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanize }} e-mails were given up on in the last hour"
+          runbook: docs/RUNBOOK.md#slotbookingemailfailures
+
+  - name: slot-booking-security
+    rules:
+      - alert: SlotBookingLoginAbuse
+        expr: sum(rate(rate_limited_total{job="slot-booking-api", scope="login"}[5m])) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Login rate limit hit {{ $value | humanize }}/s: likely credential stuffing"
+          runbook: docs/RUNBOOK.md#slotbookingloginabuse
