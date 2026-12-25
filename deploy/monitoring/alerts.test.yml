@@ -1,0 +1,150 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+
+tests:
+  - name: instance down
+    interval: 1m
+    input_series:
+      - series: 'up{job="slot-booking-api", instance="api-1:8000"}'
+        values: "1 1 0 0 0 0"
+      - series: 'up{job="slot-booking-api", instance="api-2:8000"}'
+        values: "1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: SlotBookingApiDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: SlotBookingApiDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: slot-booking-api, instance: "api-1:8000" }
+            exp_annotations:
+              summary: "API instance api-1:8000 is not answering /metrics"
+              runbook: docs/RUNBOOK.md#slotbookingapidown
+      - eval_time: 5m
+        alertname: SlotBookingNoInstances
+        exp_alerts: []
+
+  - name: 5xx above 2 percent
+    interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="slot-booking-api", status="200", method="GET", route="/api/v1/slots"}'
+        values: "0+600x15"
+      - series: 'http_requests_total{job="slot-booking-api", status="500", method="GET", route="/api/v1/slots"}'
+        values: "0+30x15"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: SlotBookingHighErrorRate
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "4.762% of requests fail with 5xx"
+              runbook: docs/RUNBOOK.md#slotbookinghigherrorrate
+
+  - name: a few errors on an idle service do not page
+    interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="slot-booking-api", status="200", method="GET", route="/x"}'
+        values: "0+1x15"
+      - series: 'http_requests_total{job="slot-booking-api", status="500", method="GET", route="/x"}'
+        values: "0+1x15"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: SlotBookingHighErrorRate
+        exp_alerts: []
+
+  - name: e-mail given up
+    interval: 1m
+    input_series:
+      - series: 'emails_total{job="slot-booking-api", instance="api-1:8000", outcome="failed"}'
+        values: "0 0 0 1 1 1"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: SlotBookingEmailFailures
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "1 e-mails were given up on in the last hour"
+              runbook: docs/RUNBOOK.md#slotbookingemailfailures
+
+  - name: redis circuit open
+    interval: 1m
+    input_series:
+      - series: 'redis_circuit_open{job="slot-booking-api", instance="api-1:8000"}'
+        values: "0 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: SlotBookingRedisDown
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Redis is unreachable: no cache, rate limits are per instance"
+              runbook: docs/RUNBOOK.md#slotbookingredisdown
+
+  - name: database pool nearly exhausted
+    interval: 1m
+    input_series:
+      - series: 'db_pool_connections_in_use{job="slot-booking-api", instance="api-1:8000"}'
+        values: "19x10"
+      - series: 'db_pool_connections_max{job="slot-booking-api", instance="api-1:8000"}'
+        values: "20x10"
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: SlotBookingDbPoolSaturated
+        exp_alerts:
+          - exp_labels: { severity: warning, instance: "api-1:8000" }
+            exp_annotations:
+              summary: "api-1:8000 uses over 90% of its database connections"
+              runbook: docs/RUNBOOK.md#slotbookingdbpoolsaturated
+
+  - name: slow sign-ins alone do not count as high latency
+    interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{job="slot-booking-api", route="/api/v1/auth/login", le="0.5"}'
+        values: "0+0x20"
+      - series: 'http_request_duration_seconds_bucket{job="slot-booking-api", route="/api/v1/auth/login", le="+Inf"}'
+        values: "0+120x20"
+      - series: 'http_request_duration_seconds_bucket{job="slot-booking-api", route="/api/v1/resources", le="0.5"}'
+        values: "0+120x20"
+      - series: 'http_request_duration_seconds_bucket{job="slot-booking-api", route="/api/v1/resources", le="+Inf"}'
+        values: "0+120x20"
+      - series: 'http_requests_total{job="slot-booking-api", route="/api/v1/resources", method="GET", status="200"}'
+        values: "0+120x20"
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: SlotBookingHighLatency
+        exp_alerts: []
+
+  - name: slow API under real traffic
+    interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{job="slot-booking-api", route="/api/v1/resources", le="0.5"}'
+        values: "0+60x20"
+      - series: 'http_request_duration_seconds_bucket{job="slot-booking-api", route="/api/v1/resources", le="1"}'
+        values: "0+120x20"
+      - series: 'http_request_duration_seconds_bucket{job="slot-booking-api", route="/api/v1/resources", le="+Inf"}'
+        values: "0+120x20"
+      - series: 'http_requests_total{job="slot-booking-api", route="/api/v1/resources", method="GET", status="200"}'
+        values: "0+120x20"
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: SlotBookingHighLatency
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "p95 latency is 950ms"
+              runbook: docs/RUNBOOK.md#slotbookinghighlatency
+
+  - name: a few slow requests on an idle stand
+    interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{job="slot-booking-api", route="/api/v1/resources", le="0.5"}'
+        values: "0+0x20"
+      - series: 'http_request_duration_seconds_bucket{job="slot-booking-api", route="/api/v1/resources", le="+Inf"}'
+        values: "0+5x20"
+      - series: 'http_requests_total{job="slot-booking-api", route="/api/v1/resources", method="GET", status="200"}'
+        values: "0+5x20"
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: SlotBookingHighLatency
+        exp_alerts: []
