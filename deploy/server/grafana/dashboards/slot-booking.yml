@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: slot-booking
+    folder: Slot Booking
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards
