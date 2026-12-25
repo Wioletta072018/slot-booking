@@ -1,0 +1,34 @@
+{
+	email {$ACME_EMAIL}
+	# Never touch the system trust store (relevant only for *.localhost).
+	skip_install_trust
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Prometheus scrapes the API inside the Docker network; from outside,
+	# /metrics does not exist.
+	@metrics path /metrics /metrics/*
+	respond @metrics 404
+
+	# The API rejects bodies over 1 MB itself; this stops larger ones earlier.
+	request_body {
+		max_size 2MB
+	}
+
+	reverse_proxy api-1:8000 api-2:8000 {
+		lb_policy round_robin
+		# ./server.sh update restarts the containers one at a time. Meanwhile
+		# requests that cannot reach one container wait and go to the other.
+		lb_try_duration 30s
+		lb_try_interval 250ms
+		fail_duration 10s
+		health_uri /health/live
+		health_interval 5s
+		health_timeout 3s
+	}
+
+	# The API sets HSTS and the other security headers itself.
+	header -Server
+}

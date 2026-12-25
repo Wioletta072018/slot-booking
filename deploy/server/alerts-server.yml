@@ -1,0 +1,69 @@
+groups:
+  - name: slot-booking-server
+    rules:
+      - alert: SlotBookingBackupStale
+        expr: time() - slot_booking_backup_last_success_timestamp_seconds > 26 * 3600
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Last successful backup was {{ $value | humanizeDuration }} ago"
+          runbook: docs/RUNBOOK.md#slotbookingbackupstale
+
+      - alert: SlotBookingBackupNeverRan
+        expr: absent(slot_booking_backup_last_success_timestamp_seconds)
+        for: 26h
+        labels:
+          severity: critical
+        annotations:
+          summary: "No successful backup since monitoring started (timer not installed?)"
+          runbook: docs/RUNBOOK.md#slotbookingbackupstale
+
+      - alert: SlotBookingRestoreCheckStale
+        expr: time() - slot_booking_restore_check_last_success_timestamp_seconds > 8 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "No successful restore check for {{ $value | humanizeDuration }}"
+          runbook: docs/RUNBOOK.md#slotbookingbackupstale
+
+      - alert: SlotBookingDiskSpaceLow
+        expr: |
+          node_filesystem_avail_bytes{mountpoint="/", fstype!~"tmpfs|overlay"}
+            / node_filesystem_size_bytes{mountpoint="/", fstype!~"tmpfs|overlay"} < 0.15
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Less than 15% of the disk is free"
+          runbook: docs/RUNBOOK.md#slotbookingdiskspacelow
+
+      - alert: SlotBookingDiskSpaceCritical
+        expr: |
+          node_filesystem_avail_bytes{mountpoint="/", fstype!~"tmpfs|overlay"}
+            / node_filesystem_size_bytes{mountpoint="/", fstype!~"tmpfs|overlay"} < 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Less than 5% of the disk is free: the database stops when it is full"
+          runbook: docs/RUNBOOK.md#slotbookingdiskspacelow
+
+      - alert: SlotBookingMemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Less than 10% of memory is available"
+          runbook: docs/RUNBOOK.md#slotbookingmemorylow
+
+      - alert: SlotBookingHostMetricsDown
+        expr: up{job="node"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "node-exporter does not answer: disk and backup alerts are blind"
+          runbook: docs/RUNBOOK.md#slotbookingmemorylow
