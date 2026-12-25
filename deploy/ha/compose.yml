@@ -1,0 +1,132 @@
+x-api: &api
+  build:
+    context: ../..
+    args:
+      GIT_COMMIT: ${GIT_COMMIT:-ha}
+  environment: &api-env
+    # Production mode for the same startup checks as a real deploy. The values
+    # below are for this stand only.
+    ENVIRONMENT: production
+    DATABASE_URL: postgresql://postgres:postgres@pg-primary:5432,pg-replica:5432/slots
+    DATABASE_REPLICA_URLS: '["postgresql://postgres:postgres@pg-replica:5432/slots"]'
+    REDIS_SENTINELS: sentinel-1:26379,sentinel-2:26379,sentinel-3:26379
+    REDIS_SENTINEL_SERVICE: sbmaster
+    JWT_SIGNING_KEY: ha-stand-signing-key-ha-stand-signing-key-0123  # gitleaks:allow
+    SESSION_SECRET: ha-stand-session-secret-ha-stand-session-0123  # gitleaks:allow
+    DATA_ENCRYPTION_KEY: ha-stand-data-key-ha-stand-data-key-0123456  # gitleaks:allow
+    FIRST_ADMIN_EMAIL: admin@example.com
+    FIRST_ADMIN_PASSWORD: admin-password-123
+    FIRST_ADMIN_TOTP_SECRET: JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP  # gitleaks:allow
+    TRUSTED_PROXY_HOPS: 1  # nginx appends the client address
+    METRICS_TOKEN: ha-stand-metrics-token-ha-stand-metrics-0123  # gitleaks:allow
+    LOG_JSON: "true"
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  depends_on:
+    pg-primary: { condition: service_healthy }
+    pg-replica: { condition: service_healthy }
+    sentinel-1: { condition: service_started }
+
+x-redis: &redis
+  image: redis:7-alpine
+  healthcheck:
+    test: ["CMD", "redis-cli", "ping"]
+    interval: 2s
+    retries: 20
+
+x-sentinel: &sentinel
+  image: redis:7-alpine
+  command: ["sh", "-c", "cp /etc/sentinel.conf /tmp/s.conf && redis-server /tmp/s.conf --sentinel"]
+  volumes: ["./sentinel.conf:/etc/sentinel.conf:ro"]
+  depends_on:
+    redis-1: { condition: service_healthy }
+
+services:
+  pg-primary:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: slots
+    command: ["postgres", "-c", "wal_level=replica", "-c", "max_wal_senders=10", "-c", "max_replication_slots=10"]
+    volumes:
+      - ../postgres/primary-init.sql:/docker-entrypoint-initdb.d/01-replicator.sql:ro
+      - ../postgres/pg_hba-append.sh:/docker-entrypoint-initdb.d/02-hba.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      retries: 30
+
+  pg-replica:
+    image: postgres:16-alpine
+    user: postgres
+    environment:
+      PGDATA: /var/lib/postgresql/data
+      PRIMARY_HOST: pg-primary
+      REPLICATION_PASSWORD: replicator-password
+    entrypoint: ["/replica-entrypoint.sh"]
+    volumes:
+      - ../postgres/replica-entrypoint.sh:/replica-entrypoint.sh:ro
+    depends_on:
+      pg-primary: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres && psql -U postgres -tAc 'select pg_is_in_recovery()' | grep -q t"]
+      interval: 2s
+      retries: 60
+
+  redis-1:
+    <<: *redis
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+  redis-2:
+    <<: *redis
+    command: ["redis-server", "--replicaof", "redis-1", "6379", "--save", "", "--appendonly", "no"]
+    depends_on:
+      redis-1: { condition: service_healthy }
+
+  sentinel-1: *sentinel
+  sentinel-2: *sentinel
+  sentinel-3: *sentinel
+
+  migrate:
+    <<: *api
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+
+  api-1:
+    <<: *api
+    environment:
+      <<: *api-env
+      RUN_MIGRATIONS: "0"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+  api-2:
+    <<: *api
+    environment:
+      <<: *api-env
+      RUN_MIGRATIONS: "0"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  lb:
+    image: nginx:1.27-alpine
+    volumes: ["./nginx.conf:/etc/nginx/nginx.conf:ro"]
+    ports: ["8080:8080"]
+    depends_on: [api-1, api-2]
+
+  # docker compose -f deploy/ha/compose.yml --profile monitoring up -d
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.16.0
+    command: ["--config.file=/etc/ha/prometheus.yml", "--storage.tsdb.retention.time=2d"]
+    volumes:
+      - ./prometheus.yml:/etc/ha/prometheus.yml:ro
+      - ../monitoring/alerts.yml:/etc/monitoring/alerts.yml:ro
+    ports: ["9090:9090"]
+    depends_on: [api-1, api-2]
+  alertmanager:
+    profiles: [monitoring]
+    image: prom/alertmanager:v0.35.1
+    command: ["--config.file=/etc/ha/alertmanager.yml"]
+    volumes: ["./alertmanager.yml:/etc/ha/alertmanager.yml:ro"]
+    ports: ["9093:9093"]
