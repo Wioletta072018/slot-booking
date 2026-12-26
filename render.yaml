@@ -1,0 +1,79 @@
+services:
+  - type: web
+    name: slot-booking-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    # 503 until the instance has reached the database, so a release that can't
+    # reach it never replaces a working one. It stays 200 during a later outage:
+    # Render restarts instances whose checks fail for 60 seconds.
+    healthCheckPath: /health/ready
+    # .github/workflows/cd.yml deploys; use `checksPass` without that workflow.
+    autoDeployTrigger: "off"
+    maxShutdownDelaySeconds: 30
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: slot-booking-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: slot-booking-cache
+          property: connectionString
+      # Generated once by Render and kept across deploys.
+      - key: JWT_SIGNING_KEY
+        generateValue: true
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DATA_ENCRYPTION_KEY
+        generateValue: true
+      - key: METRICS_TOKEN
+        generateValue: true
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: LOG_JSON
+        value: "true"
+      # Requests reach Render through Cloudflare; X-Forwarded-For ends with a
+      # Cloudflare address, so the client address is taken from Cloudflare's header.
+      - key: CLIENT_IP_HEADER
+        value: CF-Connecting-IP
+      - key: GRACEFUL_TIMEOUT
+        value: "25"
+      - key: FIRST_ADMIN_EMAIL
+        sync: false  # entered in the dashboard
+      - key: FIRST_ADMIN_PASSWORD
+        sync: false
+      - key: FIRST_ADMIN_TOTP_SECRET  # python -m app.cli totp-secret
+        sync: false
+      # E-mail (password reset, confirmation). Without SMTP_HOST nothing is sent.
+      # Links point at RENDER_EXTERNAL_URL unless PUBLIC_URL is set (custom domain).
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: SENTRY_DSN  # optional error reporting
+        sync: false
+
+  - type: keyvalue
+    name: slot-booking-cache
+    plan: free
+    region: frankfurt
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []  # private network only
+
+databases:
+  - name: slot-booking-db
+    plan: free
+    region: frankfurt
+    databaseName: slots
+    user: slots
+    postgresMajorVersion: "16"  # what CI, the HA stand and the backup tools use
+    ipAllowList: []  # private network only
