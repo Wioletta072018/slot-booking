@@ -1,0 +1,45 @@
+app = "slot-booking-api"
+primary_region = "fra"
+kill_signal = "SIGTERM"
+kill_timeout = "30s"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[deploy]
+  # Runs once per deploy before the new version gets traffic; a failure aborts it.
+  release_command = "alembic upgrade head"
+  strategy = "rolling"
+
+[env]
+  ENVIRONMENT = "production"
+  PORT = "8000"
+  RUN_MIGRATIONS = "0"
+  DB_POOL_SIZE = "5"
+  DB_PGBOUNCER = "true"
+  LOG_JSON = "true"
+  CLIENT_IP_HEADER = "Fly-Client-IP"
+  GRACEFUL_TIMEOUT = "25"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 50
+    hard_limit = 100
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "15s"
+    method = "GET"
+    path = "/health/ready"
+    timeout = "3s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
