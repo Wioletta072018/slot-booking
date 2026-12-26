@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: slot-booking-config
+data:
+  ENVIRONMENT: production
+  LOG_JSON: "true"
+  SECRETS_DIR: /run/secrets
+  # One proxy (the Gateway) appends the client address. This holds only if the
+  # Gateway sees real client addresses (externalTrafficPolicy: Local or PROXY
+  # protocol on its load balancer).
+  TRUSTED_PROXY_HOPS: "1"
+  DB_PGBOUNCER: "true"
+  DB_POOL_SIZE: "5"
+  DB_MAX_OVERFLOW: "5"
+  DB_STATEMENT_TIMEOUT_MS: "5000"
+  DB_LOCK_TIMEOUT_MS: "3000"
+  REPLICA_MAX_LAG_SECONDS: "2"
+  REDIS_SENTINELS: >-
+    redis-0.redis-headless:26379,redis-1.redis-headless:26379,redis-2.redis-headless:26379
+  REDIS_SENTINEL_SERVICE: mymaster
+  REQUEST_TIMEOUT_SECONDS: "15"
+  MAX_CONCURRENT_REQUESTS: "100"
+  GRACEFUL_TIMEOUT: "25"
+  WEB_CONCURRENCY: "1"
+  RUN_MIGRATIONS: "0"  # the init container migrates
+  DOCS_ENABLED: "true"
+  FIRST_ADMIN_EMAIL: admin@example.com
+  # E-mail links and sender; the SMTP password is in the Secret.
+  PUBLIC_URL: https://slots.example.com
+  SMTP_HOST: smtp.example.com
+  SMTP_PORT: "587"
+  SMTP_USERNAME: no-reply@example.com
+  MAIL_FROM: "Slot Booking <no-reply@example.com>"
+  EMAIL_VERIFICATION_REQUIRED: "true"

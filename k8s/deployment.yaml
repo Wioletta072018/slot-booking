@@ -1,0 +1,133 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: slot-booking-api
+  labels:
+    app.kubernetes.io/name: slot-booking-api
+spec:
+  replicas: 3
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: slot-booking-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: slot-booking-api
+    spec:
+      serviceAccountName: slot-booking-api
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45  # preStop 10 s + graceful shutdown 25 s
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: slot-booking-api
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: slot-booking-api
+      initContainers:
+        # Runs in every new pod; an advisory lock serializes concurrent runs. Old
+        # pods keep serving during a rollout, so migrations must stay compatible
+        # with the previous release.
+        - name: migrate
+          image: ghcr.io/OWNER/slot-booking:latest
+          command: ["alembic", "upgrade", "head"]
+          envFrom:
+            - configMapRef:
+                name: slot-booking-config
+          env: &db-env
+            # $(VAR) refers to variables defined earlier in this list.
+            - name: PG_APP_USER
+              valueFrom: { secretKeyRef: { name: slots-pg-app-user, key: username } }
+            - name: PG_APP_PASSWORD
+              valueFrom: { secretKeyRef: { name: slots-pg-app-user, key: password } }
+            - name: PG_OWNER_USER
+              valueFrom: { secretKeyRef: { name: slots-pg-owner, key: username } }
+            - name: PG_OWNER_PASSWORD
+              valueFrom: { secretKeyRef: { name: slots-pg-owner, key: password } }
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: redis-auth, key: password } }
+            - name: DATABASE_URL
+              value: postgresql://$(PG_APP_USER):$(PG_APP_PASSWORD)@slots-pg-pooler-rw:5432/slots?sslmode=require
+            - name: DATABASE_REPLICA_URLS
+              value: '["postgresql://$(PG_APP_USER):$(PG_APP_PASSWORD)@slots-pg-ro:5432/slots?sslmode=require"]'
+            - name: MIGRATIONS_DATABASE_URL
+              value: postgresql://$(PG_OWNER_USER):$(PG_OWNER_PASSWORD)@slots-pg-rw:5432/slots?sslmode=require
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: api
+          image: ghcr.io/OWNER/slot-booking:latest
+          ports:
+            - { name: http, containerPort: 8000 }
+          envFrom:
+            - configMapRef:
+                name: slot-booking-config
+          env: *db-env
+          resources:
+            requests: { cpu: 250m, memory: 256Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # Ready once the database was reached; a release that can't reach it
+          # never becomes ready, which stops the rollout.
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          lifecycle:
+            # Endpoint removal is asynchronous: keep serving briefly before SIGTERM.
+            preStop:
+              exec:
+                command: ["sleep", "10"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+      volumes:
+        - name: secrets
+          secret:
+            secretName: slot-booking-secrets
+            defaultMode: 0400
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
