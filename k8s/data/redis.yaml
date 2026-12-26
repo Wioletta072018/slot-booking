@@ -1,0 +1,195 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-headless
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true  # peers must resolve while starting
+  selector:
+    app.kubernetes.io/name: redis
+  ports:
+    - { name: redis, port: 6379 }
+    - { name: sentinel, port: 26379 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-sentinel
+spec:
+  selector:
+    app.kubernetes.io/name: redis
+  ports:
+    - { name: sentinel, port: 26379 }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-scripts
+data:
+  init.sh: |
+    #!/bin/sh
+    set -eu
+    SELF="$(hostname).redis-headless.${NAMESPACE}.svc.cluster.local"
+    FIRST="redis-0.redis-headless.${NAMESPACE}.svc.cluster.local"
+    MASTER=""
+    for i in 0 1 2; do
+      PEER="redis-$i.redis-headless.${NAMESPACE}.svc.cluster.local"
+      [ "$PEER" = "$SELF" ] && continue
+      MASTER=$(REDISCLI_AUTH="$REDIS_PASSWORD" timeout 3 redis-cli -h "$PEER" -p 26379 \
+        --raw SENTINEL get-master-addr-by-name mymaster 2>/dev/null | head -n1 || true)
+      [ -n "$MASTER" ] && break
+    done
+    [ -z "$MASTER" ] && MASTER="$FIRST"
+
+    cat > /data/conf/redis.conf <<CONF
+    port 6379
+    requirepass ${REDIS_PASSWORD}
+    masterauth ${REDIS_PASSWORD}
+    replica-announce-ip ${SELF}
+    save ""
+    appendonly no
+    maxmemory 200mb
+    maxmemory-policy allkeys-lru
+    rename-command FLUSHALL ""
+    rename-command FLUSHDB ""
+    CONF
+    if [ "$MASTER" != "$SELF" ]; then
+      echo "replicaof ${MASTER} 6379" >> /data/conf/redis.conf
+    fi
+
+    cat > /data/conf/sentinel.conf <<CONF
+    port 26379
+    requirepass ${REDIS_PASSWORD}
+    sentinel resolve-hostnames yes
+    sentinel announce-hostnames yes
+    sentinel announce-ip ${SELF}
+    sentinel monitor mymaster ${MASTER} 6379 2
+    sentinel auth-pass mymaster ${REDIS_PASSWORD}
+    sentinel down-after-milliseconds mymaster 5000
+    sentinel failover-timeout mymaster 30000
+    sentinel parallel-syncs mymaster 1
+    CONF
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+spec:
+  serviceName: redis-headless
+  replicas: 3
+  podManagementPolicy: OrderedReady
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: redis
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: redis
+      initContainers:
+        - name: config
+          image: redis:7.4-alpine
+          command: ["sh", "/scripts/init.sh"]
+          env: &env
+            - name: NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: redis-auth, key: password } }
+          volumeMounts: &mounts
+            - { name: conf, mountPath: /data/conf }
+            - { name: scripts, mountPath: /scripts }
+          securityContext: &sc
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+      containers:
+        - name: redis
+          image: redis:7.4-alpine
+          command: ["redis-server", "/data/conf/redis.conf"]
+          env: *env
+          ports:
+            - { name: redis, containerPort: 6379 }
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "REDISCLI_AUTH=$REDIS_PASSWORD redis-cli ping | grep -q PONG"]
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: redis }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 256Mi }
+          volumeMounts: *mounts
+          securityContext: *sc
+        - name: sentinel
+          image: redis:7.4-alpine
+          # Sentinel rewrites its config file, so it runs from a writable copy.
+          command: ["sh", "-c", "cp /data/conf/sentinel.conf /tmp/sentinel.conf && exec redis-server /tmp/sentinel.conf --sentinel"]
+          env: *env
+          ports:
+            - { name: sentinel, containerPort: 26379 }
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "REDISCLI_AUTH=$REDIS_PASSWORD redis-cli -p 26379 ping | grep -q PONG"]
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 64Mi }
+          volumeMounts:
+            - { name: conf, mountPath: /data/conf }
+            - { name: tmp, mountPath: /tmp }
+          securityContext: *sc
+      volumes:
+        - name: conf
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: scripts
+          configMap:
+            name: redis-scripts
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: redis
+spec:
+  maxUnavailable: 1  # keeps the Sentinel quorum during node drains
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+---
+# Only the API and the Redis pods may connect.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redis
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: slot-booking-api
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: redis
+      ports:
+        - { protocol: TCP, port: 6379 }
+        - { protocol: TCP, port: 26379 }

@@ -1,0 +1,38 @@
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: slots-pg-backups
+spec:
+  retentionPolicy: "30d"
+  configuration:
+    destinationPath: s3://CHANGE-ME-slot-booking-backups/
+    s3Credentials:
+      accessKeyId:
+        name: slots-pg-backup-s3
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: slots-pg-backup-s3
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+      maxParallel: 4
+    data:
+      compression: gzip
+      jobs: 2
+---
+# Nightly base backup from a standby. To restore, create a Cluster with
+# bootstrap.recovery from this store (recoveryTarget.targetTime for PITR).
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: slots-pg-nightly
+spec:
+  schedule: "0 15 2 * * *"  # with seconds: 02:15:00 daily
+  backupOwnerReference: self
+  immediate: true
+  target: prefer-standby
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+  cluster:
+    name: slots-pg

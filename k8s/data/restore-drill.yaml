@@ -1,0 +1,22 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: slots-pg-restore-drill
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:16-standard-trixie
+  enableSuperuserAccess: false
+  storage:
+    size: 20Gi
+  bootstrap:
+    recovery:
+      source: slots-pg
+      # recoveryTarget:
+      #   targetTime: "2026-12-01 10:00:00+00"
+  externalClusters:
+    - name: slots-pg
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: slots-pg-backups
+          serverName: slots-pg
