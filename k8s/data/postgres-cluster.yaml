@@ -1,0 +1,86 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: slots-pg
+spec:
+  instances: 3
+  # Latest PostgreSQL 16 patch release; pin a digest or use an ImageCatalog to
+  # control upgrades.
+  imageName: ghcr.io/cloudnative-pg/postgresql:16-standard-trixie
+  primaryUpdateStrategy: unsupervised
+  enableSuperuserAccess: false
+
+  # A commit returns only once a standby has it, so a failover loses no committed
+  # transaction. With `required`, writes stop while no standby is reachable;
+  # `preferred` would fall back to asynchronous replication instead.
+  postgresql:
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: required
+    parameters:
+      max_connections: "200"
+      shared_buffers: 256MB
+      wal_keep_size: 1GB
+      hot_standby_feedback: "on"
+      log_min_duration_statement: "500ms"
+      log_lock_waits: "on"
+      password_encryption: scram-sha-256
+    # The operator appends a catch-all `host` rule after these, so plain-text
+    # connections must be rejected explicitly.
+    pg_hba:
+      - hostnossl all all all reject
+      - hostssl all all all scram-sha-256
+
+  bootstrap:
+    initdb:
+      database: slots
+      owner: slots_owner  # runs migrations; the API connects as slots_app
+      secret:
+        name: slots-pg-owner
+      # The same rights as deploy/sql/least_privilege.sql: DML on tables that
+      # migrations create, nothing else. Migration 0003 removes UPDATE and DELETE
+      # on audit_log from every role except the owner.
+      postInitApplicationSQL:
+        - CREATE ROLE slots_app LOGIN
+        - ALTER ROLE slots_app SET statement_timeout = '5s'
+        - ALTER ROLE slots_app SET lock_timeout = '3s'
+        - ALTER ROLE slots_app SET idle_in_transaction_session_timeout = '10s'
+        - REVOKE CREATE ON SCHEMA public FROM PUBLIC
+        - GRANT USAGE ON SCHEMA public TO slots_app
+        - ALTER DEFAULT PRIVILEGES FOR ROLE slots_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO slots_app
+        - ALTER DEFAULT PRIVILEGES FOR ROLE slots_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO slots_app
+
+  managed:
+    roles:
+      - name: slots_app
+        ensure: present
+        login: true
+        connectionLimit: 150
+        inRoles: [pg_read_all_stats]  # to read replica status
+        passwordSecret:
+          name: slots-pg-app-user
+
+  storage:
+    size: 20Gi
+  walStorage:  # a full data volume then doesn't stop WAL writing
+    size: 5Gi
+
+  affinity:
+    enablePodAntiAffinity: true
+    podAntiAffinityType: required
+    topologyKey: topology.kubernetes.io/zone
+
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { memory: 1Gi }
+
+  monitoring:
+    enablePodMonitor: true
+
+  # Base backups and WAL archiving (point-in-time recovery).
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: slots-pg-backups
